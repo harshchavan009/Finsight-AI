@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" fill="none" role="img" aria-label="FinSight AI procedural market terrain poster">
+  <rect width="1600" height="900" fill="#0B0D11" />
+  <g stroke="#1E2532" stroke-width="1">
+    <line x1="0" y1="180" x2="1600" y2="180" />
+    <line x1="0" y1="360" x2="1600" y2="360" />
+    <line x1="0" y1="540" x2="1600" y2="540" />
+    <line x1="0" y1="720" x2="1600" y2="720" />
+    <line x1="320" y1="0" x2="320" y2="900" />
+    <line x1="640" y1="0" x2="640" y2="900" />
+    <line x1="960" y1="0" x2="960" y2="900" />
+    <line x1="1280" y1="0" x2="1280" y2="900" />
+  </g>
+  <path d="M0 640 C220 590 360 480 540 520 C720 560 880 390 1080 420 C1280 450 1440 310 1600 350 L1600 900 L0 900 Z" fill="#121B2D" opacity="0.85" />
+  <path d="M0 700 C240 650 400 540 600 580 C820 620 980 470 1200 500 C1380 525 1490 420 1600 440" stroke="#3B82F6" stroke-width="2.5" opacity="0.7" />
+  <path d="M0 755 C260 720 440 630 660 660 C880 690 1060 570 1290 595 C1450 612 1520 530 1600 545" stroke="#34D399" stroke-width="1.8" opacity="0.55" />
+</svg>

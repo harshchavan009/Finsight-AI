@@ -14,6 +14,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import { DataStateError } from "@/components/DataStateError";
 import { fetchStatementsAnalysis } from "@/lib/api";
 import { formatCompactCurrency, formatIsoShort, formatSignedDelta } from "@/lib/format";
 
@@ -141,8 +142,12 @@ export function FinancialsTab({ ticker }: { ticker: string }) {
             ))}
           </div>
         ) : query.isError ? (
-          <div className="p-4 text-xs text-loss">
-            Failed to load financial statements: {(query.error as Error).message}
+          <div className="p-4">
+            <DataStateError
+              title="Financial Statements"
+              error={query.error}
+              onRetry={() => query.refetch()}
+            />
           </div>
         ) : statements.length === 0 ? (
           <div className="p-6 text-xs text-text-muted">

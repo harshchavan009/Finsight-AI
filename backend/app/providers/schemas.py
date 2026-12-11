@@ -162,3 +162,33 @@ class ProviderStatus(BaseModel):
     last_error: str | None = None
     capabilities: list[EndpointCapability] = Field(default_factory=list)
     checked_at: datetime
+
+
+class InsiderTransaction(BaseModel):
+    ticker: str
+    owner_name: str
+    owner_role: str
+    transaction_date: str | None = None
+    filing_date: str
+    transaction_code: str
+    transaction_label: str
+    acquired_disposed: str | None = None
+    shares: float | None = None
+    price_per_share: float | None = None
+    total_value: float | None = None
+    shares_owned_after: float | None = None
+    accession_number: str
+    sec_url: str
+    source: str = "sec_edgar_form4"
+
+
+class InstitutionalHolderRecord(BaseModel):
+    holder_name: str
+    holder_cik: str
+    form: str
+    filing_date: str
+    shares: float | None = None
+    market_value_usd: float | None = None
+    cusip: str | None = None
+    sec_url: str
+    source: str

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -192,22 +193,30 @@ export function ReportTab({ ticker }: { ticker: string }) {
             type="button"
             onClick={() => startMutation.mutate()}
             disabled={startMutation.isPending}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded border border-border bg-accent text-white hover:opacity-90 disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded border border-border bg-accent-solid text-white hover:opacity-90 disabled:opacity-50"
           >
             <Play className="h-3.5 w-3.5" />
             <span>{startMutation.isPending ? "Starting..." : `Run Analyst for ${ticker}`}</span>
           </button>
 
           {activeRunId && detail && (
-            <button
-              type="button"
-              onClick={() => replayMutation.mutate()}
-              disabled={replayMutation.isPending || detail.status === "running"}
-              className="inline-flex items-center gap-1.5 px-2.5 py-2 text-xs font-mono rounded border border-border bg-surface-elevated hover:bg-bg disabled:opacity-50"
-            >
-              <RotateCcw className="h-3.5 w-3.5" />
-              <span>Replay</span>
-            </button>
+            <>
+              <Link
+                href={`/analyst/${encodeURIComponent(activeRunId)}`}
+                className="inline-flex items-center gap-1.5 px-2.5 py-2 text-xs font-mono rounded border border-border bg-bg text-accent hover:border-accent"
+              >
+                <span>Open in Theatre</span>
+              </Link>
+              <button
+                type="button"
+                onClick={() => replayMutation.mutate()}
+                disabled={replayMutation.isPending || detail.status === "running"}
+                className="inline-flex items-center gap-1.5 px-2.5 py-2 text-xs font-mono rounded border border-border bg-surface-elevated hover:bg-bg disabled:opacity-50"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                <span>Replay</span>
+              </button>
+            </>
           )}
         </div>
       </section>
@@ -313,7 +322,7 @@ export function ReportTab({ ticker }: { ticker: string }) {
                   type="button"
                   onClick={() => resumeMutation.mutate()}
                   disabled={resumeMutation.isPending}
-                  className="px-3 py-1.5 text-xs font-medium rounded border border-border bg-accent text-white disabled:opacity-50"
+                  className="px-3 py-1.5 text-xs font-medium rounded border border-border bg-accent-solid text-white disabled:opacity-50"
                 >
                   {resumeMutation.isPending
                     ? "Resuming..."
@@ -477,7 +486,7 @@ export function ReportTab({ ticker }: { ticker: string }) {
               type="button"
               onClick={() => reportMutation.mutate()}
               disabled={reportMutation.isPending}
-              className="px-3 py-2 text-xs font-medium rounded border border-border bg-accent text-white hover:opacity-90 disabled:opacity-50"
+              className="px-3 py-2 text-xs font-medium rounded border border-border bg-accent-solid text-white hover:opacity-90 disabled:opacity-50"
             >
               {reportMutation.isPending ? "Generating Report..." : "Generate Report"}
             </button>

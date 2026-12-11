@@ -361,6 +361,27 @@ async def list_company_runs(ticker: str, db: AsyncSession) -> list[AgentRunSumma
     ]
 
 
+async def list_all_runs(db: AsyncSession, limit: int = 30) -> list[AgentRunSummaryDTO]:
+    rows = (
+        await db.execute(
+            select(AgentRun).order_by(desc(AgentRun.created_at)).limit(limit)
+        )
+    ).scalars().all()
+    return [
+        AgentRunSummaryDTO(
+            run_id=r.id,
+            ticker=r.ticker,
+            status=r.status,
+            require_human_review=r.require_human_review,
+            current_node=r.current_node,
+            created_at=r.created_at,
+            updated_at=r.updated_at,
+            completed_at=r.completed_at,
+        )
+        for r in rows
+    ]
+
+
 async def stream_run_events(run_id: str) -> AsyncGenerator[str, None]:
     queue: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue()
     _RUN_SUBSCRIBERS.setdefault(run_id, []).append(queue)

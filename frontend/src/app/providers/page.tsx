@@ -10,6 +10,7 @@ import {
   ShieldAlert,
   XCircle,
 } from "lucide-react";
+import { DataStateError } from "@/components/DataStateError";
 import {
   CapabilityState,
   fetchHealth,
@@ -69,7 +70,7 @@ export default function ProvidersPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight">
+          <h1 className="font-serif text-2xl font-semibold tracking-tight">
             Provider Status & Endpoint Capabilities
           </h1>
           <p className="text-xs text-text-muted mt-1">
@@ -81,7 +82,7 @@ export default function ProvidersPage() {
           type="button"
           onClick={() => probeMutation.mutate()}
           disabled={probeMutation.isPending}
-          className="inline-flex items-center gap-2 px-3 py-2 text-xs font-medium rounded border border-border bg-accent text-white hover:opacity-90 disabled:opacity-50 transition-opacity"
+          className="inline-flex items-center gap-2 px-3 py-2 text-xs font-medium rounded border border-border bg-accent-solid text-white hover:opacity-90 disabled:opacity-50 transition-opacity"
         >
           <RefreshCw className={`h-3.5 w-3.5 ${probeMutation.isPending ? "animate-spin" : ""}`} />
           <span>{probeMutation.isPending ? "Probing Providers..." : "Re-run Capability Probe"}</span>
@@ -120,9 +121,11 @@ export default function ProvidersPage() {
             <div className="h-16 rounded bg-surface-elevated animate-pulse" />
           </div>
         ) : healthQuery.isError ? (
-          <div className="p-3 rounded border border-loss/40 bg-loss/10 text-xs text-loss">
-            Backend health check failed: {(healthQuery.error as Error).message}
-          </div>
+          <DataStateError
+            title="Backend Health"
+            error={healthQuery.error}
+            onRetry={() => healthQuery.refetch()}
+          />
         ) : healthQuery.data ? (
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
             <div className="p-3 rounded border border-border bg-bg space-y-1">
@@ -176,9 +179,11 @@ export default function ProvidersPage() {
           <div className="h-44 rounded bg-surface border border-border animate-pulse" />
         </div>
       ) : providersQuery.isError ? (
-        <div className="p-4 rounded border border-loss/40 bg-loss/10 text-xs text-loss">
-          Unable to load provider capability status: {(providersQuery.error as Error).message}
-        </div>
+        <DataStateError
+          title="Provider Capabilities"
+          error={providersQuery.error}
+          onRetry={() => providersQuery.refetch()}
+        />
       ) : providersQuery.data ? (
         <div className="space-y-4">
           {providersQuery.data.providers.map((provider) => (
@@ -261,6 +266,56 @@ export default function ProvidersPage() {
           ))}
         </div>
       ) : null}
+
+      {/* Coverage, Delays & Rate-Limit Rules */}
+      <section className="bg-surface border border-border rounded p-5 space-y-3 text-xs">
+        <div>
+          <h2 className="font-serif text-lg font-semibold">
+            Data Coverage, Latency & Rate-Limit Disclosures
+          </h2>
+          <p className="text-text-muted mt-0.5">
+            Every figure displayed inside FinSight AI carries its upstream source tag and as-of timestamp.
+          </p>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="p-3 rounded border border-border bg-bg space-y-1">
+            <div className="font-mono font-semibold text-text">SEC EDGAR (Official)</div>
+            <div className="text-text-muted">
+              Scope: US-listed equities (`company_tickers.json`), Submissions, XBRL companyfacts, 8-K Ex-99.1, Form 4 insiders, 13F/13G holders.
+            </div>
+            <div className="font-mono text-[11px] text-text-muted">
+              Rate Limit: 10 req/s enforced by backend token bucket + User-Agent header.
+            </div>
+          </div>
+          <div className="p-3 rounded border border-border bg-bg space-y-1">
+            <div className="font-mono font-semibold text-text">Financial Modeling Prep</div>
+            <div className="text-text-muted">
+              Scope: Market quotes, sector performance, market movers, earnings calendar, estimates, peers, and news when keyed.
+            </div>
+            <div className="font-mono text-[11px] text-text-muted">
+              Delay: Real-time or 15m delayed according to upstream plan response.
+            </div>
+          </div>
+          <div className="p-3 rounded border border-border bg-bg space-y-1">
+            <div className="font-mono font-semibold text-text">FRED Macro & Economic</div>
+            <div className="text-text-muted">
+              Scope: Federal Reserve macro time series (DGS10, FEDFUNDS, CPI, UNRATE, GDP) and release schedule calendar.
+            </div>
+            <div className="font-mono text-[11px] text-text-muted">
+              Delay: Official release cadence; daily Redis caching.
+            </div>
+          </div>
+          <div className="p-3 rounded border border-border bg-bg space-y-1">
+            <div className="font-mono font-semibold text-text">Alpha Vantage (Backup)</div>
+            <div className="text-text-muted">
+              Scope: Optional backup US equity quotes and historical OHLCV bars when FMP is unconfigured or rate limited.
+            </div>
+            <div className="font-mono text-[11px] text-text-muted">
+              Rate Limit: Conservative 5 req/min free-tier quota guard.
+            </div>
+          </div>
+        </div>
+      </section>
     </div>
   );
 }

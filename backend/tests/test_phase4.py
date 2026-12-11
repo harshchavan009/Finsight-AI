@@ -54,3 +54,65 @@ async def test_market_prices_and_watchlist_non_us_rejection(monkeypatch):
 
         wl_bad = await client.post("/api/v1/watchlist", json={"ticker": "RELIANCE"})
         assert wl_bad.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_market_strip_endpoint(monkeypatch):
+    from app.api.routes import market as market_routes
+    from app.db.session import get_db
+    from app.services.market_data import MarketStripItem, MarketStripResponse, MarketTerrainPoint
+
+    async def fake_db():
+        yield None
+
+    now = datetime.now(UTC)
+    sample = MarketStripResponse(
+        mode="sec_fundamental_benchmarks",
+        headline="SEC EDGAR XBRL Benchmark Terrain (Live Filings)",
+        as_of=now,
+        items=[
+            MarketStripItem(
+                id="sec-AAPL-gross_margin",
+                symbol="AAPL",
+                label="AAPL Gross Margin (FY2026 FY)",
+                kind="fundamental_benchmark",
+                value=48.79,
+                unit="percent",
+                delta_pct=48.79,
+                source="sec_edgar_xbrl",
+                feed_type="filing_fundamental",
+                is_delayed=None,
+                as_of=now,
+                href="/company/AAPL",
+            )
+        ],
+        terrain_series=[
+            MarketTerrainPoint(
+                label="AAPL Gross Margin",
+                code="AAPL:GRO",
+                elevation=0.9758,
+                raw_value=48.79,
+                unit="percent",
+                source="sec_edgar_xbrl",
+                as_of=now,
+            )
+        ],
+        quote_notice=None,
+    )
+
+    async def fake_strip(db):
+        return sample
+
+    monkeypatch.setattr(market_routes.market_data_service, "get_market_strip", fake_strip)
+
+    app = create_app()
+    app.dependency_overrides[get_db] = fake_db
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        resp = await client.get("/api/v1/market/strip")
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["mode"] == "sec_fundamental_benchmarks"
+        assert len(body["items"]) == 1
+        assert body["terrain_series"][0]["code"] == "AAPL:GRO"
+

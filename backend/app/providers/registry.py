@@ -25,6 +25,7 @@ class ProviderRegistry:
             "sec_edgar": ProviderCircuitBreaker("sec_edgar", failure_threshold=3, recovery_timeout_seconds=60.0),
             "fmp": ProviderCircuitBreaker("fmp", failure_threshold=3, recovery_timeout_seconds=60.0),
             "alpha_vantage": ProviderCircuitBreaker("alpha_vantage", failure_threshold=3, recovery_timeout_seconds=60.0),
+            "fred": ProviderCircuitBreaker("fred", failure_threshold=3, recovery_timeout_seconds=60.0),
             "llm": ProviderCircuitBreaker("llm", failure_threshold=3, recovery_timeout_seconds=60.0),
         }
         self._cached_statuses: list[ProviderStatus] = []
@@ -355,6 +356,101 @@ class ProviderRegistry:
             checked_at=datetime.now(UTC),
         )
 
+    async def probe_fred(self) -> ProviderStatus:
+        now = datetime.now(UTC)
+        breaker = self.breakers["fred"]
+        configured = self.settings.has_fred_key
+
+        if not configured:
+            return ProviderStatus(
+                provider_id="fred",
+                name="Federal Reserve Economic Data (FRED)",
+                category="market_data",
+                configured=False,
+                key_hint="not_configured",
+                circuit_state=breaker.state,
+                rate_limit_rule="120 req/min FRED API limit",
+                last_error="FRED_API_KEY environment variable is not configured",
+                capabilities=[
+                    EndpointCapability(
+                        endpoint="series_observations",
+                        label="Macro Economic Series & Calendar",
+                        status="not_configured",
+                        http_status=None,
+                        reason="Missing FRED_API_KEY in environment",
+                        latency_ms=None,
+                        checked_at=now,
+                    )
+                ],
+                checked_at=now,
+            )
+
+        t0 = time.perf_counter()
+        cap_status: CapabilityState = "unavailable"
+        http_code: int | None = None
+        last_err: str | None = None
+        msg = "FRED probe started"
+
+        if breaker.allow_request():
+            try:
+                async with httpx.AsyncClient(timeout=10.0) as client:
+                    resp = await client.get(
+                        f"{self.settings.fred_base_url.rstrip('/')}/series/observations",
+                        params={
+                            "series_id": "FEDFUNDS",
+                            "limit": 1,
+                            "api_key": self.settings.fred_api_key.strip(),
+                            "file_type": "json",
+                        },
+                    )
+                http_code = resp.status_code
+                if resp.status_code == 200:
+                    cap_status = "available"
+                    msg = "FRED macro series and calendar reachable"
+                    breaker.record_success()
+                elif resp.status_code == 429:
+                    cap_status = "rate_limited"
+                    msg = "FRED HTTP 429 rate limit reached"
+                    last_err = msg
+                    breaker.record_failure(msg)
+                else:
+                    cap_status = "unavailable"
+                    msg = f"FRED returned HTTP {resp.status_code}"
+                    last_err = msg
+                    breaker.record_failure(msg)
+            except Exception as exc:
+                cap_status = "error"
+                msg = f"Network error reaching FRED: {exc}"
+                last_err = msg
+                breaker.record_failure(msg)
+        else:
+            msg = breaker.last_error or "FRED circuit breaker open"
+            last_err = msg
+
+        latency = round((time.perf_counter() - t0) * 1000, 1)
+        return ProviderStatus(
+            provider_id="fred",
+            name="Federal Reserve Economic Data (FRED)",
+            category="market_data",
+            configured=True,
+            key_hint=Settings.mask_secret(self.settings.fred_api_key),
+            circuit_state=breaker.state,
+            rate_limit_rule="120 req/min FRED API limit",
+            last_error=last_err,
+            capabilities=[
+                EndpointCapability(
+                    endpoint="series_observations",
+                    label="Macro Economic Series & Calendar",
+                    status=cap_status,
+                    http_status=http_code,
+                    reason=msg,
+                    latency_ms=latency,
+                    checked_at=datetime.now(UTC),
+                )
+            ],
+            checked_at=datetime.now(UTC),
+        )
+
     async def probe_llm(self) -> ProviderStatus:
         now = datetime.now(UTC)
         provider = self.settings.llm_provider
@@ -399,6 +495,7 @@ class ProviderRegistry:
             await self.probe_sec_edgar(),
             await self.probe_fmp(),
             await self.probe_alpha_vantage(),
+            await self.probe_fred(),
             await self.probe_llm(),
         ]
         self._cached_statuses = statuses

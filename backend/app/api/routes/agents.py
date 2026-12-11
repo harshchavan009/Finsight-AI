@@ -9,6 +9,7 @@ from app.agents.runner import (
     AgentRunDetailDTO,
     AgentRunSummaryDTO,
     get_run_detail,
+    list_all_runs,
     list_company_runs,
     replay_agent_run,
     resume_agent_run,
@@ -56,6 +57,13 @@ async def get_company_agent_runs(
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> list[AgentRunSummaryDTO]:
     return await list_company_runs(ticker, db)
+
+
+@router.get("/agents/runs", response_model=list[AgentRunSummaryDTO])
+async def get_all_agent_runs(
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> list[AgentRunSummaryDTO]:
+    return await list_all_runs(db)
 
 
 @router.get("/agents/runs/{run_id}", response_model=AgentRunDetailDTO)

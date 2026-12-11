@@ -19,6 +19,8 @@ from app.providers.schemas import (
     EarningsEvent,
     FilingMetadata,
     FinancialStatement,
+    InsiderTransaction,
+    InstitutionalHolderRecord,
     PriceBar,
     TranscriptDocument,
 )
@@ -315,3 +317,51 @@ async def get_peers_comparison(
         return await build_peer_comparison(ticker, db=db)
     except ProviderError as exc:
         _raise_http_for_provider_error(exc)
+
+
+class InsidersResponse(BaseModel):
+    ticker: str
+    as_of: datetime
+    source: str
+    transactions: list[InsiderTransaction]
+
+
+class HoldersResponse(BaseModel):
+    ticker: str
+    as_of: datetime
+    source: str
+    holders: list[InstitutionalHolderRecord]
+
+
+@router.get("/{ticker}/insiders", response_model=InsidersResponse)
+async def get_company_insiders(
+    ticker: str,
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> InsidersResponse:
+    try:
+        txs = await market_data_service.sec.get_insider_transactions(ticker, limit=8, db=db)
+    except ProviderError as exc:
+        _raise_http_for_provider_error(exc)
+    return InsidersResponse(
+        ticker=ticker.upper().strip(),
+        as_of=datetime.now(UTC),
+        source="sec_edgar_form4",
+        transactions=txs,
+    )
+
+
+@router.get("/{ticker}/holders", response_model=HoldersResponse)
+async def get_company_holders(
+    ticker: str,
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> HoldersResponse:
+    try:
+        holders = await market_data_service.sec.get_institutional_holders(ticker, db=db)
+    except ProviderError as exc:
+        _raise_http_for_provider_error(exc)
+    return HoldersResponse(
+        ticker=ticker.upper().strip(),
+        as_of=datetime.now(UTC),
+        source="sec_edgar_13f_13g_13d",
+        holders=holders,
+    )

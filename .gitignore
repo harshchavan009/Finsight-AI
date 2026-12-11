@@ -25,7 +25,10 @@ build/
 *.tsbuildinfo
 frontend/next-env.d.ts
 
-# Logs & OS
+# Logs, Playwright artifacts & OS
 *.log
 .DS_Store
 Thumbs.db
+test-results/
+playwright-report/
+blob-report/

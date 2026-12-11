@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540" fill="none" role="img" aria-label="Company Workspace schematic layout">
+  <rect width="960" height="540" fill="#12161D" />
+  <rect x="24" y="24" width="912" height="44" rx="4" fill="#191F29" stroke="#252C38" />
+  <rect x="44" y="38" width="96" height="16" rx="2" fill="#3B82F6" opacity="0.8" />
+  <rect x="160" y="40" width="220" height="12" rx="2" fill="#9CA3AF" opacity="0.4" />
+  <rect x="24" y="84" width="620" height="270" rx="4" fill="#0B0D11" stroke="#252C38" />
+  <polyline points="48,290 140,255 230,270 320,205 410,220 500,145 616,125" stroke="#3B82F6" stroke-width="3" fill="none" />
+  <line x1="48" y1="320" x2="616" y2="320" stroke="#252C38" />
+  <circle cx="230" cy="270" r="5" fill="#34D399" />
+  <circle cx="410" cy="220" r="5" fill="#34D399" />
+  <circle cx="500" cy="145" r="5" fill="#34D399" />
+  <rect x="660" y="84" width="276" height="432" rx="4" fill="#191F29" stroke="#252C38" />
+  <rect x="680" y="106" width="140" height="12" rx="2" fill="#F3F4F6" opacity="0.7" />
+  <rect x="680" y="138" width="236" height="36" rx="3" fill="#0B0D11" stroke="#252C38" />
+  <rect x="680" y="186" width="236" height="36" rx="3" fill="#0B0D11" stroke="#252C38" />
+  <rect x="680" y="234" width="236" height="36" rx="3" fill="#0B0D11" stroke="#252C38" />
+  <rect x="24" y="370" width="196" height="146" rx="4" fill="#191F29" stroke="#252C38" />
+  <rect x="236" y="370" width="196" height="146" rx="4" fill="#191F29" stroke="#252C38" />
+  <rect x="448" y="370" width="196" height="146" rx="4" fill="#191F29" stroke="#252C38" />
+</svg>

@@ -8,28 +8,40 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from app.core.config import get_settings
 from app.core.redis import get_redis
 
-LLM_RATE_LIMIT_PREFIXES = (
-    "/api/v1/companies/",
-)
-LLM_RATE_LIMIT_SUFFIXES = (
-    "/rag/ask",
-    "/rag/ingest",
-    "/agents/run",
-    "/reports",
-)
 AUTH_RATE_LIMIT_PATHS = (
     "/api/v1/auth/login",
     "/api/v1/auth/register",
+    "/api/v1/auth/password-reset/request",
+    "/api/v1/auth/password-reset/confirm",
+    "/api/v1/auth/password-change",
+    "/api/v1/auth/verify-email/request",
+    "/api/v1/auth/verify-email/confirm",
+    "/api/v1/auth/oauth/google/url",
+    "/api/v1/auth/oauth/google/callback",
 )
 
 # Fallback in-memory counter used only when Redis is unavailable (e.g. isolated unit tests)
 _MEM_BUCKET: dict[str, tuple[int, float]] = defaultdict(lambda: (0, 0.0))
 
 
-def _is_llm_or_sensitive_route(path: str) -> bool:
+def _classify_rate_limit_bucket(method: str, path: str) -> str:
+    m = method.upper()
     if path in AUTH_RATE_LIMIT_PATHS:
-        return True
-    return path.startswith(LLM_RATE_LIMIT_PREFIXES) and path.endswith(LLM_RATE_LIMIT_SUFFIXES)
+        return "auth"
+    if m == "POST" and path.startswith("/api/v1/companies/") and path.endswith(
+        ("/rag/ask", "/rag/ingest", "/agents/run", "/reports")
+    ):
+        return "llm"
+    if m == "POST" and (
+        (path.startswith("/api/v1/reports/") and path.endswith("/share"))
+        or (path.startswith("/api/v1/alerts/") and path.endswith("/evaluate"))
+    ):
+        return "ops"
+    return "api"
+
+
+def _is_llm_or_sensitive_route(method: str, path: str) -> bool:
+    return _classify_rate_limit_bucket(method, path) != "api"
 
 
 async def _check_rate_limit(key: str, limit: int, window_seconds: int = 60) -> tuple[bool, int]:
@@ -64,8 +76,10 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
             response.headers["Strict-Transport-Security"] = (
                 "max-age=31536000; includeSubDomains; preload"
             )
-        if request.url.path.startswith("/api/v1/auth") or request.url.path.startswith(
-            "/api/v1/admin"
+        if (
+            request.url.path.startswith("/api/v1/auth")
+            or request.url.path.startswith("/api/v1/admin")
+            or request.url.path.startswith("/api/v1/reports/shared/")
         ):
             response.headers["Cache-Control"] = "no-store"
         return response
@@ -82,11 +96,11 @@ class ApiRateLimitMiddleware(BaseHTTPMiddleware):
             request.headers.get("x-forwarded-for", "").split(",")[0].strip()
             or (request.client.host if request.client else "unknown")
         )
-        sensitive = _is_llm_or_sensitive_route(path)
+        bucket_type = _classify_rate_limit_bucket(request.method, path)
+        sensitive = bucket_type != "api"
         limit = (
             settings.llm_rate_limit_per_min if sensitive else settings.api_rate_limit_per_min
         )
-        bucket_type = "llm" if sensitive else "api"
         minute_slot = int(time.time() // 60)
         rl_key = f"rl:{bucket_type}:{client_ip}:{minute_slot}"
 

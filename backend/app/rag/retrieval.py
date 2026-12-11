@@ -84,6 +84,7 @@ async def hybrid_retrieve(
     db: AsyncSession,
     top_k: int = 6,
     filing_type: str | None = None,
+    accession_number: str | None = None,
 ) -> RetrievalOutcome:
     sym = ticker.upper().strip()
     keywords = _query_keywords(query)
@@ -98,7 +99,7 @@ async def hybrid_retrieve(
     q_vec = vectors[0]
     q_vec_literal = "[" + ",".join(f"{x:.6f}" for x in q_vec) + "]"
 
-    filter_sql = "AND filing_type = :filing_type" if filing_type else ""
+    clauses: list[str] = []
     params: dict[str, object] = {
         "ticker": sym,
         "q_vec": q_vec_literal,
@@ -106,7 +107,12 @@ async def hybrid_retrieve(
         "limit": 24,
     }
     if filing_type:
+        clauses.append("AND filing_type = :filing_type")
         params["filing_type"] = filing_type
+    if accession_number:
+        clauses.append("AND accession_number = :accession_number")
+        params["accession_number"] = accession_number
+    filter_sql = " ".join(clauses)
 
     vec_sql = text(
         f"""

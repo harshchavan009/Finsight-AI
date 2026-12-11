@@ -425,3 +425,51 @@ class FmpProvider(MarketDataProvider):
                 feed_type="filing",
             ),
         )
+
+    async def get_sector_performance(self) -> list[dict[str, Any]]:
+        async def _fetch() -> list[dict[str, Any]]:
+            data = await self._request("sector-performance")
+            if not isinstance(data, list):
+                raise ProviderUnavailableError(
+                    self.provider_id,
+                    "Unexpected sector-performance payload from FMP.",
+                )
+            return data
+
+        return await single_flight.get_or_fetch(
+            "fmp:sector-performance:v1", TTL_MARKET_SERIES_SECONDS, _fetch
+        )
+
+    async def get_market_movers(self) -> dict[str, list[dict[str, Any]]]:
+        async def _fetch() -> dict[str, list[dict[str, Any]]]:
+            gainers_raw, losers_raw = await asyncio.gather(
+                self._request("stock_market/gainers"),
+                self._request("stock_market/losers"),
+            )
+            gainers = gainers_raw if isinstance(gainers_raw, list) else []
+            losers = losers_raw if isinstance(losers_raw, list) else []
+            return {"gainers": gainers[:8], "losers": losers[:8]}
+
+        return await single_flight.get_or_fetch(
+            "fmp:market-movers:v1", TTL_MARKET_SERIES_SECONDS, _fetch
+        )
+
+    async def get_stock_news(self, limit: int = 10) -> list[dict[str, Any]]:
+        async def _fetch() -> list[dict[str, Any]]:
+            data = await self._request("stock_news", {"limit": limit})
+            return data[:limit] if isinstance(data, list) else []
+
+        return await single_flight.get_or_fetch(
+            f"fmp:stock-news:{limit}:v1", TTL_QUOTE_SECONDS * 20, _fetch
+        )
+
+    async def get_earnings_calendar(self, limit: int = 30) -> list[dict[str, Any]]:
+        async def _fetch() -> list[dict[str, Any]]:
+            data = await self._request("earning_calendar")
+            return data[:limit] if isinstance(data, list) else []
+
+        return await single_flight.get_or_fetch(
+            f"fmp:earnings-cal:{limit}:v1", TTL_MARKET_SERIES_SECONDS, _fetch
+        )
+
+

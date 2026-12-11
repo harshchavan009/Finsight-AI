@@ -4,7 +4,7 @@ export default function TermsPage() {
   return (
     <article className="max-w-3xl bg-surface border border-border rounded p-6 space-y-5 text-xs leading-relaxed">
       <header className="space-y-1 border-b border-border pb-4">
-        <h1 className="text-xl font-semibold tracking-tight">Terms and Conditions</h1>
+        <h1 className="font-serif text-2xl sm:text-3xl font-semibold tracking-tight">Terms and Conditions</h1>
         <p className="text-text-muted font-mono">Effective Date: December 10, 2026 | FinSight AI</p>
       </header>
 

@@ -2,6 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle, ExternalLink } from "lucide-react";
+import { DataStateError } from "@/components/DataStateError";
 import {
   Bar,
   BarChart,
@@ -32,9 +33,11 @@ export function EarningsTab({ ticker }: { ticker: string }) {
 
   if (query.isError) {
     return (
-      <div className="p-4 rounded border border-loss/40 bg-loss/10 text-xs text-loss">
-        Unable to load earnings intelligence: {(query.error as Error).message}
-      </div>
+      <DataStateError
+        title="Earnings Intelligence"
+        error={query.error}
+        onRetry={() => query.refetch()}
+      />
     );
   }
 

@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, ExternalLink, FileText, Upload } from "lucide-react";
+import { DataStateError } from "@/components/DataStateError";
 import {
   CitedHighlight,
   fetchTranscriptAnalysis,
@@ -188,7 +189,7 @@ export function TranscriptTab({ ticker }: { ticker: string }) {
                 uploadTitle.trim().length < 2 ||
                 uploadContent.trim().length < 50
               }
-              className="px-3 py-1.5 text-xs font-medium rounded border border-border bg-accent text-white disabled:opacity-50"
+              className="px-3 py-1.5 text-xs font-medium rounded border border-border bg-accent-solid text-white disabled:opacity-50"
             >
               {uploadMutation.isPending ? "Saving..." : "Save & Analyze Transcript"}
             </button>
@@ -209,9 +210,11 @@ export function TranscriptTab({ ticker }: { ticker: string }) {
           <div className="h-44 rounded bg-surface border border-border animate-pulse" />
         </div>
       ) : query.isError ? (
-        <div className="p-4 rounded border border-loss/40 bg-loss/10 text-xs text-loss">
-          Unable to load earnings release or transcript: {(query.error as Error).message}
-        </div>
+        <DataStateError
+          title="Transcript / Earnings Release"
+          error={query.error}
+          onRetry={() => query.refetch()}
+        />
       ) : query.data ? (
         <div className="space-y-4">
           {query.data.qa_notice && (

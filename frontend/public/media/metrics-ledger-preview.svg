@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540" fill="none" role="img" aria-label="Deterministic metrics ledger schematic">
+  <rect width="960" height="540" fill="#12161D" />
+  <rect x="24" y="24" width="912" height="492" rx="4" fill="#0B0D11" stroke="#252C38" />
+  <rect x="48" y="48" width="864" height="42" rx="3" fill="#191F29" stroke="#252C38" />
+  <line x1="48" y1="138" x2="912" y2="138" stroke="#252C38" />
+  <line x1="48" y1="196" x2="912" y2="196" stroke="#252C38" />
+  <line x1="48" y1="254" x2="912" y2="254" stroke="#252C38" />
+  <line x1="48" y1="312" x2="912" y2="312" stroke="#252C38" />
+  <line x1="48" y1="370" x2="912" y2="370" stroke="#252C38" />
+  <rect x="64" y="106" width="210" height="12" rx="2" fill="#F3F4F6" opacity="0.7" />
+  <rect x="760" y="106" width="120" height="12" rx="2" fill="#34D399" opacity="0.8" />
+  <rect x="64" y="164" width="240" height="12" rx="2" fill="#F3F4F6" opacity="0.7" />
+  <rect x="760" y="164" width="120" height="12" rx="2" fill="#60A5FA" opacity="0.8" />
+  <rect x="64" y="222" width="190" height="12" rx="2" fill="#F3F4F6" opacity="0.7" />
+  <rect x="760" y="222" width="120" height="12" rx="2" fill="#34D399" opacity="0.8" />
+</svg>

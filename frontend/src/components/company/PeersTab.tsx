@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle, ArrowUpDown } from "lucide-react";
+import { DataStateError } from "@/components/DataStateError";
 import {
   Bar,
   BarChart,
@@ -69,9 +70,11 @@ export function PeersTab({ ticker }: { ticker: string }) {
 
   if (query.isError) {
     return (
-      <div className="p-4 rounded border border-loss/40 bg-loss/10 text-xs text-loss">
-        Unable to load peer comparison: {(query.error as Error).message}
-      </div>
+      <DataStateError
+        title="Peer Comparison"
+        error={query.error}
+        onRetry={() => query.refetch()}
+      />
     );
   }
 

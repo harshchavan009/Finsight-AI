@@ -9,9 +9,11 @@ from app.providers.base import ProviderError, ProviderRateLimitError, TickerNotF
 from app.rag.qa_service import (
     AskRequest,
     AskResponse,
+    FilingReaderResponse,
     IngestedDocumentSummary,
     IngestResponse,
     answer_company_question,
+    get_filing_reader,
     ingest_company_filings,
     list_ingested_documents,
 )
@@ -66,7 +68,24 @@ async def ask_rag(
     clean_question = sanitize_plain_text(payload.question)
     try:
         return await answer_company_question(
-            clean_ticker, clean_question, db, filing_type=payload.filing_type
+            clean_ticker,
+            clean_question,
+            db,
+            filing_type=payload.filing_type,
+            accession_number=payload.accession_number,
         )
+    except ProviderError as exc:
+        _handle_provider_err(exc)
+
+
+@router.get("/{ticker}/filings/{accession}/reader", response_model=FilingReaderResponse)
+async def read_filing_sections(
+    ticker: str,
+    accession: str,
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> FilingReaderResponse:
+    clean_ticker = sanitize_ticker(ticker)
+    try:
+        return await get_filing_reader(clean_ticker, accession, db)
     except ProviderError as exc:
         _handle_provider_err(exc)

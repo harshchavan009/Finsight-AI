@@ -1,10 +1,12 @@
 import asyncio
+import contextlib
 import html
 import re
 from datetime import UTC, date, datetime
 from typing import Any
 
 import httpx
+from lxml import etree
 from sqlalchemy import or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -30,9 +32,31 @@ from app.providers.schemas import (
     EndpointCapability,
     FilingMetadata,
     FinancialStatement,
+    InsiderTransaction,
+    InstitutionalHolderRecord,
     StatementLineItem,
     TranscriptDocument,
 )
+
+SAFE_XML_PARSER = etree.XMLParser(resolve_entities=False, no_network=True, recover=True)
+
+FORM4_CODE_LABELS: dict[str, str] = {
+    "P": "Open-Market Purchase",
+    "S": "Sale",
+    "A": "Grant / Award",
+    "M": "Option Exercise",
+    "F": "Tax Withholding",
+    "G": "Gift",
+    "C": "Conversion",
+    "D": "Disposition to Issuer",
+}
+
+BENCHMARK_13F_MANAGERS: list[tuple[str, str]] = [
+    ("0001067983", "Berkshire Hathaway Inc."),
+    ("0000102909", "Vanguard Group Inc."),
+    ("0001364742", "BlackRock Inc."),
+    ("0000093751", "State Street Corp"),
+]
 
 INCOME_TAG_MAP: list[tuple[str, str, list[str]]] = [
     (
@@ -252,6 +276,7 @@ class SecEdgarProvider(MarketDataProvider):
         self.breaker = breaker or ProviderCircuitBreaker(
             "sec_edgar", failure_threshold=3, recovery_timeout_seconds=60.0
         )
+        self._ticker_sync_lock = asyncio.Lock()
 
     @property
     def _headers(self) -> dict[str, str]:
@@ -372,21 +397,25 @@ class SecEdgarProvider(MarketDataProvider):
         existing = await db.execute(select(CompanyTicker.ticker).limit(1))
         if existing.scalar_one_or_none() is not None:
             return
-        mapping = await self.fetch_company_tickers_map()
-        rows = list(mapping.values())
-        chunk_size = 1000
-        for i in range(0, len(rows), chunk_size):
-            batch = rows[i : i + chunk_size]
-            stmt = pg_insert(CompanyTicker).values(batch)
-            stmt = stmt.on_conflict_do_update(
-                index_elements=["ticker"],
-                set_={
-                    "cik": stmt.excluded.cik,
-                    "name": stmt.excluded.name,
-                },
-            )
-            await db.execute(stmt)
-        await db.commit()
+        async with self._ticker_sync_lock:
+            existing_again = await db.execute(select(CompanyTicker.ticker).limit(1))
+            if existing_again.scalar_one_or_none() is not None:
+                return
+            mapping = await self.fetch_company_tickers_map()
+            rows = list(mapping.values())
+            chunk_size = 1000
+            for i in range(0, len(rows), chunk_size):
+                batch = rows[i : i + chunk_size]
+                stmt = pg_insert(CompanyTicker).values(batch)
+                stmt = stmt.on_conflict_do_update(
+                    index_elements=["ticker"],
+                    set_={
+                        "cik": stmt.excluded.cik,
+                        "name": stmt.excluded.name,
+                    },
+                )
+                await db.execute(stmt)
+            await db.commit()
 
     async def search_tickers(
         self, query: str, db: AsyncSession, limit: int = 12
@@ -1143,3 +1172,315 @@ class SecEdgarProvider(MarketDataProvider):
             if len(peers) >= limit:
                 break
         return peers
+
+    @staticmethod
+    def _parse_float(raw: str | None) -> float | None:
+        if not raw:
+            return None
+        try:
+            return float(raw.strip())
+        except ValueError:
+            return None
+
+    async def get_insider_transactions(
+        self,
+        ticker: str,
+        limit: int = 8,
+        db: AsyncSession | None = None,
+    ) -> list[InsiderTransaction]:
+        """Fetch and parse real SEC Form 4 / 4/A XML insider transactions."""
+        resolved_ticker, cik10, _ = await self.resolve_cik(ticker, db)
+        cik_int = str(int(cik10))
+        subs = await self.get_submissions_raw(cik10)
+        recent = subs.get("filings", {}).get("recent", {})
+        forms = recent.get("form", [])
+        accs = recent.get("accessionNumber", [])
+        fdates = recent.get("filingDate", [])
+        docs = recent.get("primaryDocument", [])
+
+        candidates: list[tuple[str, str, str]] = []
+        for idx, form in enumerate(forms):
+            if form not in ("4", "4/A"):
+                continue
+            acc = accs[idx] if idx < len(accs) else ""
+            fdate = fdates[idx] if idx < len(fdates) else ""
+            raw_doc = docs[idx] if idx < len(docs) else ""
+            # Strip XSLT viewer folder (e.g. xslF345X06/form4.xml -> form4.xml)
+            xml_doc = re.sub(r"^xsl[^/]+/", "", raw_doc)
+            if acc and xml_doc.lower().endswith(".xml"):
+                candidates.append((acc, fdate, xml_doc))
+            if len(candidates) >= limit:
+                break
+
+        async def _fetch_all() -> list[dict[str, Any]]:
+            rows: list[dict[str, Any]] = []
+            for acc, fdate, xml_doc in candidates:
+                acc_nodash = acc.replace("-", "")
+                xml_url = f"https://www.sec.gov/Archives/edgar/data/{cik_int}/{acc_nodash}/{xml_doc}"
+                try:
+                    raw_xml = await asyncio.wait_for(self._get_text(xml_url), timeout=4.0)
+                    root = etree.fromstring(raw_xml.encode("utf-8", errors="ignore"), SAFE_XML_PARSER)
+                except Exception:
+                    continue
+
+                owner = (root.findtext(".//rptOwnerName") or "").strip() or "Reporting Owner"
+                title = (root.findtext(".//officerTitle") or "").strip()
+                is_dir = (root.findtext(".//isDirector") or "").strip().lower() in ("1", "true")
+                is_off = (root.findtext(".//isOfficer") or "").strip().lower() in ("1", "true")
+                is_ten = (root.findtext(".//isTenPercentOwner") or "").strip().lower() in ("1", "true")
+                role = title or (
+                    "Officer"
+                    if is_off
+                    else ("Director" if is_dir else ("10% Owner" if is_ten else "Insider"))
+                )
+
+                tx_nodes = root.findall(".//nonDerivativeTransaction")
+                for tx in tx_nodes:
+                    code = (tx.findtext(".//transactionCoding/transactionCode") or "").strip().upper()
+                    tx_date = (tx.findtext(".//transactionDate/value") or "").strip() or None
+                    ad_code = (
+                        tx.findtext(".//transactionAmounts/transactionAcquiredDisposedCode/value")
+                        or ""
+                    ).strip().upper() or None
+                    shares = self._parse_float(
+                        tx.findtext(".//transactionAmounts/transactionShares/value")
+                    )
+                    price = self._parse_float(
+                        tx.findtext(".//transactionAmounts/transactionPricePerShare/value")
+                    )
+                    after = self._parse_float(
+                        tx.findtext(".//postTransactionAmounts/sharesOwnedFollowingTransaction/value")
+                    )
+                    total_val = (
+                        round(shares * price, 2)
+                        if shares is not None and price is not None
+                        else None
+                    )
+                    rows.append(
+                        InsiderTransaction(
+                            ticker=resolved_ticker,
+                            owner_name=owner,
+                            owner_role=role,
+                            transaction_date=tx_date,
+                            filing_date=fdate,
+                            transaction_code=code or "O",
+                            transaction_label=FORM4_CODE_LABELS.get(code, "Transaction"),
+                            acquired_disposed=ad_code,
+                            shares=shares,
+                            price_per_share=price,
+                            total_value=total_val,
+                            shares_owned_after=after,
+                            accession_number=acc,
+                            sec_url=xml_url,
+                        ).model_dump(mode="json")
+                    )
+            return rows
+
+        parsed = await single_flight.get_or_fetch(
+            f"sec:form4:{cik10}:{limit}:v1",
+            TTL_FILINGS_SECONDS,
+            _fetch_all,
+        )
+        return [InsiderTransaction.model_validate(r) for r in parsed]
+
+    async def _fetch_13f_manager_holdings(self, mgr_cik10: str, mgr_name: str) -> list[dict[str, Any]]:
+        async def _build() -> list[dict[str, Any]]:
+            try:
+                subs = await asyncio.wait_for(self.get_submissions_raw(mgr_cik10), timeout=4.0)
+            except Exception:
+                return []
+            recent = subs.get("filings", {}).get("recent", {})
+            forms = recent.get("form", [])
+            accs = recent.get("accessionNumber", [])
+            fdates = recent.get("filingDate", [])
+            target_acc = None
+            target_fdate = ""
+            for idx, f in enumerate(forms):
+                if f == "13F-HR":
+                    target_acc = accs[idx]
+                    target_fdate = fdates[idx]
+                    break
+            if not target_acc:
+                return []
+
+            mgr_int = str(int(mgr_cik10))
+            acc_nodash = target_acc.replace("-", "")
+            try:
+                idx_json = await asyncio.wait_for(
+                    self._get_json(
+                        f"https://www.sec.gov/Archives/edgar/data/{mgr_int}/{acc_nodash}/index.json"
+                    ),
+                    timeout=3.0,
+                )
+            except Exception:
+                return []
+
+            xml_files = [
+                str(item.get("name", ""))
+                for item in idx_json.get("directory", {}).get("item", [])
+                if str(item.get("name", "")).lower().endswith(".xml")
+                and "primary_doc" not in str(item.get("name", "")).lower()
+            ]
+            if not xml_files:
+                return []
+            info_url = f"https://www.sec.gov/Archives/edgar/data/{mgr_int}/{acc_nodash}/{xml_files[0]}"
+            try:
+                raw_xml = await asyncio.wait_for(self._get_text(info_url), timeout=4.5)
+                root = etree.fromstring(raw_xml.encode("utf-8", errors="ignore"), SAFE_XML_PARSER)
+            except Exception:
+                return []
+
+            # Aggregate by uppercased issuer name
+            agg: dict[str, dict[str, Any]] = {}
+            for node in root.iter():
+                if not isinstance(node.tag, str) or not node.tag.endswith("infoTable"):
+                    continue
+                issuer = ""
+                cusip = ""
+                val = 0.0
+                shares = 0.0
+                for child in node.iter():
+                    if not isinstance(child.tag, str):
+                        continue
+                    local = child.tag.split("}")[-1]
+                    text_val = (child.text or "").strip()
+                    if local == "nameOfIssuer":
+                        issuer = text_val.upper()
+                    elif local == "cusip":
+                        cusip = text_val.upper()
+                    elif local == "value" and text_val:
+                        with contextlib.suppress(ValueError):
+                            val += float(text_val)
+                    elif local == "sshPrnamt" and text_val:
+                        with contextlib.suppress(ValueError):
+                            shares += float(text_val)
+                if issuer:
+                    cur = agg.setdefault(
+                        issuer,
+                        {
+                            "issuer": issuer,
+                            "cusip": cusip or None,
+                            "shares": 0.0,
+                            "value": 0.0,
+                            "holder_name": mgr_name,
+                            "holder_cik": mgr_cik10,
+                            "filing_date": target_fdate,
+                            "sec_url": info_url,
+                        },
+                    )
+                    cur["shares"] += shares
+                    cur["value"] += val
+            return list(agg.values())
+
+        return await single_flight.get_or_fetch(
+            f"sec:13f_mgr:{mgr_cik10}:v1",
+            TTL_FILINGS_SECONDS,
+            _build,
+        )
+
+    async def get_institutional_holders(
+        self,
+        ticker: str,
+        db: AsyncSession | None = None,
+    ) -> list[InstitutionalHolderRecord]:
+        """Retrieve real SEC EDGAR 13F-HR institutional holdings and SC 13G/13D beneficial ownership filings."""
+        _, cik10, company_name = await self.resolve_cik(ticker, db)
+        clean_stem = re.sub(
+            r"\b(INC\.?|CORP\.?|CORPORATION|CO\.?|LTD\.?|PLC|N\.?V\.?|SA|HOLDINGS?|GROUP)\b",
+            "",
+            company_name.upper(),
+        )
+        clean_stem = re.sub(r"[^A-Z0-9 ]", " ", clean_stem).strip()
+        primary_word = clean_stem.split()[0] if clean_stem.split() else company_name.upper().split()[0]
+
+        async def _build_holders() -> list[dict[str, Any]]:
+            thirteen_f_rows: list[dict[str, Any]] = []
+            beneficial_rows: list[dict[str, Any]] = []
+
+            # 1. Match top institutional 13F-HR infotables (Berkshire, Vanguard, BlackRock, State Street)
+            mgr_tables = await asyncio.gather(
+                *(
+                    self._fetch_13f_manager_holdings(mgr_cik, mgr_name)
+                    for mgr_cik, mgr_name in BENCHMARK_13F_MANAGERS
+                ),
+                return_exceptions=True,
+            )
+            for tbl in mgr_tables:
+                if not isinstance(tbl, list):
+                    continue
+                for row in tbl:
+                    issuer = str(row.get("issuer") or "")
+                    if primary_word and primary_word in issuer and (
+                        clean_stem in issuer or issuer.startswith(primary_word)
+                    ):
+                        thirteen_f_rows.append(
+                            InstitutionalHolderRecord(
+                                holder_name=str(row["holder_name"]),
+                                holder_cik=str(row["holder_cik"]),
+                                form="13F-HR",
+                                filing_date=str(row["filing_date"]),
+                                shares=float(row["shares"]) if row.get("shares") else None,
+                                market_value_usd=float(row["value"]) if row.get("value") else None,
+                                cusip=row.get("cusip"),
+                                sec_url=str(row["sec_url"]),
+                                source="sec_edgar_13f_hr",
+                            ).model_dump(mode="json")
+                        )
+                        break
+
+            # 2. Search SC 13G / 13D >5% beneficial institutional filings via SEC EFTS
+            try:
+                efts = await asyncio.wait_for(
+                    self._get_json(
+                        f'https://efts.sec.gov/LATEST/search-index?q="{company_name}"&forms=SC%2013G,SC%2013G/A,SC%2013D,SC%2013D/A'
+                    ),
+                    timeout=4.0,
+                )
+                seen_adsh: set[str] = set()
+                for hit in efts.get("hits", {}).get("hits", [])[:20]:
+                    src = hit.get("_source", {})
+                    ciks = [str(c).zfill(10) for c in src.get("ciks", [])]
+                    if cik10 not in ciks:
+                        continue
+                    adsh = str(src.get("adsh") or "")
+                    if not adsh or adsh in seen_adsh:
+                        continue
+                    seen_adsh.add(adsh)
+                    names = src.get("display_names") or []
+                    other_idx = next((i for i, c in enumerate(ciks) if c != cik10), 0)
+                    filer_cik = ciks[other_idx] if other_idx < len(ciks) else cik10
+                    filer_name = (
+                        str(names[other_idx]).split("(CIK")[0].strip()
+                        if other_idx < len(names)
+                        else f"CIK {filer_cik}"
+                    )
+                    adsh_nodash = adsh.replace("-", "")
+                    sec_url = f"https://www.sec.gov/Archives/edgar/data/{int(filer_cik)}/{adsh_nodash}/{adsh}-index.html"
+                    beneficial_rows.append(
+                        InstitutionalHolderRecord(
+                            holder_name=filer_name,
+                            holder_cik=filer_cik,
+                            form=str(src.get("form") or "SC 13G"),
+                            filing_date=str(src.get("file_date") or ""),
+                            shares=None,
+                            market_value_usd=None,
+                            cusip=None,
+                            sec_url=sec_url,
+                            source="sec_edgar_13g_13d",
+                        ).model_dump(mode="json")
+                    )
+            except Exception:
+                pass
+
+            thirteen_f_rows.sort(
+                key=lambda r: float(r.get("market_value_usd") or 0.0), reverse=True
+            )
+            beneficial_rows.sort(key=lambda r: str(r.get("filing_date") or ""), reverse=True)
+            return (thirteen_f_rows + beneficial_rows)[:20]
+
+        parsed = await single_flight.get_or_fetch(
+            f"sec:holders:{cik10}:v2",
+            TTL_FILINGS_SECONDS,
+            _build_holders,
+        )
+        return [InstitutionalHolderRecord.model_validate(r) for r in parsed]

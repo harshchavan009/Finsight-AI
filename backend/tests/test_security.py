@@ -90,7 +90,14 @@ async def test_security_headers_rbac_and_rate_limiting(monkeypatch):
         assert adm_forbidden.status_code == 403
         app.dependency_overrides.clear()
 
-        # 4. Stricter LLM/sensitive route rate limit triggers 429
+        # 4. Stricter LLM/sensitive route rate limit triggers 429 & covers new Phase 7/8 routes
+        assert security_middleware._is_llm_or_sensitive_route("POST", "/api/v1/auth/password-reset/request")
+        assert security_middleware._is_llm_or_sensitive_route("POST", "/api/v1/reports/rpt_123/share")
+        assert security_middleware._is_llm_or_sensitive_route("POST", "/api/v1/alerts/1/evaluate")
+
+        shared_resp = await client.get("/api/v1/reports/shared/invalid-token")
+        assert shared_resp.headers.get("Cache-Control") == "no-store"
+
         _MEM_BUCKET.clear()
         for _ in range(15):
             r = await client.post("/api/v1/auth/login", json={"email": "a@b.com", "password": "short"})

@@ -3,7 +3,7 @@ from datetime import UTC, datetime
 from typing import Literal
 
 from pydantic import BaseModel, Field
-from sqlalchemy import desc, select
+from sqlalchemy import asc, desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
@@ -52,6 +52,42 @@ class CitationItem(BaseModel):
 class AskRequest(BaseModel):
     question: str = Field(..., min_length=4, max_length=1000)
     filing_type: str | None = Field(default=None, max_length=32)
+    accession_number: str | None = Field(default=None, max_length=64)
+
+
+class FilingSectionOutline(BaseModel):
+    section_name: str
+    first_chunk_id: int
+    chunk_count: int
+
+
+class FilingChunkView(BaseModel):
+    chunk_id: int
+    chunk_index: int
+    section_name: str
+    content: str
+
+
+class FilingNoteHighlight(BaseModel):
+    title: str
+    section_name: str
+    chunk_id: int
+    excerpt: str
+
+
+class FilingReaderResponse(BaseModel):
+    ticker: str
+    cik: str
+    filing_type: str
+    accession_number: str
+    filing_date: str
+    report_date: str | None = None
+    sec_url: str
+    embedding_model: str
+    ingested_at: datetime
+    sections: list[FilingSectionOutline]
+    notes: list[FilingNoteHighlight]
+    chunks: list[FilingChunkView]
 
 
 class AskResponse(BaseModel):
@@ -292,6 +328,7 @@ async def answer_company_question(
     db: AsyncSession,
     *,
     filing_type: str | None = None,
+    accession_number: str | None = None,
 ) -> AskResponse:
     resolved, _, _ = await market_data_service.sec.resolve_cik(ticker, db=db)
     sanitized_q, q_injected = sanitize_untrusted_text(question.strip())
@@ -303,6 +340,7 @@ async def answer_company_question(
         db=db,
         top_k=5,
         filing_type=filing_type,
+        accession_number=accession_number,
     )
 
     if outcome.weak_evidence or not outcome.chunks:
@@ -389,4 +427,166 @@ async def answer_company_question(
         injection_sanitized=any_chunk_injected,
         citations=citations,
         as_of=datetime.now(UTC),
+    )
+
+
+async def get_filing_reader(
+    ticker: str,
+    accession: str,
+    db: AsyncSession,
+) -> FilingReaderResponse:
+    from app.providers.base import TickerNotFoundError
+
+    resolved, cik10, _ = await market_data_service.sec.resolve_cik(ticker, db=db)
+    acc_clean = accession.strip()
+    acc_nodash = acc_clean.replace("-", "")
+
+    docs = (
+        await db.execute(
+            select(IngestedDocument).where(IngestedDocument.ticker == resolved)
+        )
+    ).scalars().all()
+    doc_row = next(
+        (
+            d
+            for d in docs
+            if d.accession_number == acc_clean or d.accession_number.replace("-", "") == acc_nodash
+        ),
+        None,
+    )
+
+    if doc_row is None:
+        filings = await market_data_service.sec.get_filings(resolved, limit=60, db=db)
+        target = next(
+            (
+                f
+                for f in filings
+                if f.accession_number == acc_clean
+                or f.accession_number.replace("-", "") == acc_nodash
+            ),
+            None,
+        )
+        if target is None:
+            raise TickerNotFoundError(
+                "sec_edgar",
+                f"Filing '{acc_clean}' was not found in recent SEC EDGAR submissions for {resolved}.",
+                404,
+            )
+
+        raw_html = await market_data_service.sec._get_text(target.sec_url)
+        cleaned_raw, _ = sanitize_untrusted_text(raw_html)
+        parsed_chunks = parse_and_chunk_document(cleaned_raw, target.form)
+        if not parsed_chunks:
+            raise ProviderError(
+                "sec_edgar",
+                f"Unable to parse readable text sections from filing {target.accession_number}.",
+                422,
+            )
+
+        vectors, embed_model = await embed_texts([c.content for c in parsed_chunks])
+        doc_row = IngestedDocument(
+            ticker=resolved,
+            cik=cik10,
+            filing_type=target.form,
+            accession_number=target.accession_number,
+            filing_date=target.filing_date,
+            report_date=target.report_date,
+            sec_url=target.sec_url,
+            chunk_count=len(parsed_chunks),
+            embedding_model=embed_model,
+        )
+        db.add(doc_row)
+        await db.flush()
+
+        for c, vec in zip(parsed_chunks, vectors, strict=True):
+            db.add(
+                DocumentChunk(
+                    document_id=doc_row.id,
+                    ticker=resolved,
+                    cik=cik10,
+                    filing_type=target.form,
+                    accession_number=target.accession_number,
+                    filing_date=target.filing_date,
+                    section_name=c.section_name,
+                    chunk_index=c.chunk_index,
+                    content=c.content,
+                    sec_url=target.sec_url,
+                    embedding=vec,
+                )
+            )
+        await db.commit()
+        await db.refresh(doc_row)
+
+    chunk_rows = (
+        await db.execute(
+            select(DocumentChunk)
+            .where(DocumentChunk.document_id == doc_row.id)
+            .order_by(asc(DocumentChunk.chunk_index))
+        )
+    ).scalars().all()
+
+    sections: list[FilingSectionOutline] = []
+    sec_index: dict[str, int] = {}
+    notes: list[FilingNoteHighlight] = []
+    seen_note_sections: set[str] = set()
+    chunk_views: list[FilingChunkView] = []
+
+    for ch in chunk_rows:
+        chunk_views.append(
+            FilingChunkView(
+                chunk_id=ch.id,
+                chunk_index=ch.chunk_index,
+                section_name=ch.section_name,
+                content=ch.content,
+            )
+        )
+        if ch.section_name not in sec_index:
+            sec_index[ch.section_name] = len(sections)
+            sections.append(
+                FilingSectionOutline(
+                    section_name=ch.section_name,
+                    first_chunk_id=ch.id,
+                    chunk_count=1,
+                )
+            )
+        else:
+            sections[sec_index[ch.section_name]].chunk_count += 1
+
+        sec_l = ch.section_name.lower()
+        if (
+            ch.section_name not in seen_note_sections
+            and len(notes) < 4
+            and (
+                "risk" in sec_l
+                or "discussion" in sec_l
+                or "md&a" in sec_l
+                or "business" in sec_l
+                or "financial" in sec_l
+                or "results" in sec_l
+                or len(seen_note_sections) == 0
+            )
+        ):
+            seen_note_sections.add(ch.section_name)
+            notes.append(
+                FilingNoteHighlight(
+                    title=f"Section Note: {ch.section_name}",
+                    section_name=ch.section_name,
+                    chunk_id=ch.id,
+                    excerpt=re.sub(r"\s+", " ", ch.content).strip()[:280],
+                )
+            )
+
+    return FilingReaderResponse(
+        ticker=doc_row.ticker,
+        cik=doc_row.cik,
+        filing_type=doc_row.filing_type,
+        accession_number=doc_row.accession_number,
+        filing_date=doc_row.filing_date,
+        report_date=doc_row.report_date,
+        sec_url=doc_row.sec_url,
+        embedding_model=doc_row.embedding_model,
+        ingested_at=doc_row.ingested_at,
+        sections=sections,
+        notes=notes,
+        chunks=chunk_views,
     )

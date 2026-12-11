@@ -10,7 +10,8 @@ const config: Config = {
   theme: {
     extend: {
       fontFamily: {
-        sans: ["var(--font-inter)", "system-ui", "sans-serif"],
+        serif: ["var(--font-serif)", "Georgia", "Cambria", "serif"],
+        sans: ["var(--font-inter)", "system-ui", "-apple-system", "sans-serif"],
         mono: ["var(--font-mono)", "ui-monospace", "SFMono-Regular", "monospace"],
       },
       colors: {
@@ -21,6 +22,7 @@ const config: Config = {
         text: "var(--text-primary)",
         "text-muted": "var(--text-muted)",
         accent: "var(--accent)",
+        "accent-solid": "var(--accent-solid)",
         gain: "var(--gain)",
         loss: "var(--loss)",
         warn: "var(--warn)",

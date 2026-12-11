@@ -26,6 +26,7 @@ class HealthResponse(BaseModel):
     timestamp: datetime
     postgres: PostgresCheck
     redis: ServiceCheck
+    providers_configured: dict[str, bool | str]
 
 
 @router.get("/health", response_model=HealthResponse)
@@ -42,4 +43,5 @@ async def get_health() -> HealthResponse:
         timestamp=datetime.now(UTC),
         postgres=PostgresCheck(ok=pg_ok, has_pgvector=has_pgvector, detail=pg_err),
         redis=ServiceCheck(ok=redis_ok, detail=redis_err),
+        providers_configured=settings.startup_provider_summary(),
     )

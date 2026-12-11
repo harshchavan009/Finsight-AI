@@ -10,6 +10,7 @@ import {
   Radio,
   Trash2,
 } from "lucide-react";
+import { DataStateError } from "@/components/DataStateError";
 import {
   addWatchlistItem,
   fetchWatchlist,
@@ -33,6 +34,7 @@ export function WatchlistPanel() {
   const [tickerInput, setTickerInput] = useState("");
   const [streamMap, setStreamMap] = useState<LiveStreamMap>({});
   const [sseConnected, setSseConnected] = useState(false);
+  const [quoteProviderConfigured, setQuoteProviderConfigured] = useState<boolean | null>(null);
 
   const watchlistQuery = useQuery({
     queryKey: ["watchlist"],
@@ -40,7 +42,7 @@ export function WatchlistPanel() {
   });
 
   const addMutation = useMutation({
-    mutationFn: addWatchlistItem,
+    mutationFn: (ticker: string) => addWatchlistItem(ticker),
     onSuccess: () => {
       setTickerInput("");
       queryClient.invalidateQueries({ queryKey: ["watchlist"] });
@@ -60,10 +62,7 @@ export function WatchlistPanel() {
   }, [watchlistQuery.data]);
 
   useEffect(() => {
-    if (!tickerKey) {
-      return;
-    }
-    const tickers = tickerKey.split(",").filter(Boolean);
+    const tickers = tickerKey ? tickerKey.split(",").filter(Boolean) : [];
     const es = new EventSource(getQuoteStreamUrl(tickers));
 
     es.onopen = () => setSseConnected(true);
@@ -72,6 +71,7 @@ export function WatchlistPanel() {
       try {
         const parsed = JSON.parse((event as MessageEvent).data) as {
           as_of: string;
+          quote_provider_configured?: boolean;
           updates: Array<{
             ticker: string;
             quote: NormalizedQuote | null;
@@ -79,6 +79,9 @@ export function WatchlistPanel() {
           }>;
         };
         setSseConnected(true);
+        if (typeof parsed.quote_provider_configured === "boolean") {
+          setQuoteProviderConfigured(parsed.quote_provider_configured);
+        }
         setStreamMap((prev) => {
           const next = { ...prev };
           for (const u of parsed.updates) {
@@ -101,26 +104,40 @@ export function WatchlistPanel() {
     };
   }, [tickerKey]);
 
-  const streamConnected = Boolean(tickerKey) && sseConnected;
-
   const handleAdd = (e: React.FormEvent) => {
     e.preventDefault();
     const cleaned = tickerInput.trim().toUpperCase();
     if (cleaned) addMutation.mutate(cleaned);
   };
 
+  const sseLabel = !sseConnected
+    ? "SSE CONNECTING"
+    : quoteProviderConfigured === false
+      ? "SSE ACTIVE (NO QUOTE KEY)"
+      : "SSE LIVE";
+
   return (
-    <div className="h-full flex flex-col bg-surface border-l border-border">
-      <div className="px-3 py-2.5 border-b border-border flex items-center justify-between">
+    <div
+      data-testid="watchlist-panel"
+      className="h-full flex flex-col bg-surface border-l border-border"
+    >
+      <div className="px-3 py-2.5 border-b border-border flex items-center justify-between gap-2">
         <div className="text-xs font-semibold tracking-tight">Watchlist</div>
         <div
+          data-testid="sse-status-badge"
           className="inline-flex items-center gap-1 text-[10px] font-mono text-text-muted"
           title="Server-Sent Events live quote stream"
         >
           <Radio
-            className={`h-3 w-3 ${streamConnected ? "text-gain" : "text-text-muted"}`}
+            className={`h-3 w-3 ${
+              sseConnected
+                ? quoteProviderConfigured === false
+                  ? "text-warn"
+                  : "text-gain"
+                : "text-text-muted"
+            }`}
           />
-          <span>{streamConnected ? "SSE LIVE" : "SSE IDLE"}</span>
+          <span>{sseLabel}</span>
         </div>
       </div>
 
@@ -144,8 +161,8 @@ export function WatchlistPanel() {
       </form>
 
       {addMutation.isError && (
-        <div className="px-3 py-2 border-b border-border bg-loss/10 text-[11px] text-loss">
-          {(addMutation.error as Error).message}
+        <div className="p-2 border-b border-border">
+          <DataStateError error={addMutation.error} />
         </div>
       )}
 
@@ -155,10 +172,18 @@ export function WatchlistPanel() {
             <div className="h-12 rounded bg-surface-elevated animate-pulse" />
             <div className="h-12 rounded bg-surface-elevated animate-pulse" />
           </div>
+        ) : watchlistQuery.isError ? (
+          <div className="p-3">
+            <DataStateError
+              title="Watchlist"
+              error={watchlistQuery.error}
+              onRetry={() => watchlistQuery.refetch()}
+            />
+          </div>
         ) : watchlistQuery.data && watchlistQuery.data.items.length === 0 ? (
           <div className="p-4 text-xs text-text-muted space-y-2">
             <div>Your watchlist is empty.</div>
-            <div>Add AAPL, MSFT, or NVDA above to monitor live quotes and filing status.</div>
+            <div>Add AAPL, MSFT, or NVDA above to monitor live status and filings.</div>
           </div>
         ) : (
           watchlistQuery.data?.items.map((item) => {
@@ -212,6 +237,11 @@ export function WatchlistPanel() {
                       </span>
                     ) : null}
                   </div>
+                  {item.note && (
+                    <div className="mt-1 text-[10px] text-text-muted truncate border-l-2 border-accent/50 pl-1.5">
+                      {item.note}
+                    </div>
+                  )}
                 </Link>
                 <button
                   type="button"

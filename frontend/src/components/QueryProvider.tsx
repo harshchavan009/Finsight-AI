@@ -10,7 +10,8 @@ export function QueryProvider({ children }: { children: ReactNode }) {
         defaultOptions: {
           queries: {
             staleTime: 15_000,
-            retry: 1,
+            retry: 0,
+            refetchOnWindowFocus: false,
           },
         },
       })

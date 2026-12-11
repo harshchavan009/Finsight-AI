@@ -3,26 +3,30 @@
 @tailwind utilities;
 
 :root {
-  --bg-canvas: #f8fafc;
+  /* Warm Neutral Paper Theme ("The Analyst's Desk") */
+  --bg-canvas: #faf8f5;
   --bg-surface: #ffffff;
-  --bg-elevated: #f1f5f9;
-  --border-hairline: #cbd5e1;
-  --text-primary: #0f172a;
-  --text-muted: #475569;
+  --bg-elevated: #f2efe9;
+  --border-hairline: #ddd7cc;
+  --text-primary: #14171c;
+  --text-muted: #505763;
   --accent: #1d4ed8;
+  --accent-solid: #1e40af;
   --gain: #047857;
   --loss: #b91c1c;
-  --warn: #b45309;
+  --warn: #92400e;
 }
 
 .dark {
-  --bg-canvas: #0a0b0d;
-  --bg-surface: #111317;
-  --bg-elevated: #181b21;
-  --border-hairline: #262c36;
-  --text-primary: #f1f5f9;
-  --text-muted: #94a3b8;
-  --accent: #3b82f6;
+  /* Deep Ink Dark Theme ("The Analyst's Desk") */
+  --bg-canvas: #0b0d11;
+  --bg-surface: #12161d;
+  --bg-elevated: #191f29;
+  --border-hairline: #252c38;
+  --text-primary: #f3f4f6;
+  --text-muted: #9ca3af;
+  --accent: #60a5fa;
+  --accent-solid: #1d4ed8;
   --gain: #34d399;
   --loss: #f87171;
   --warn: #fbbf24;
@@ -42,4 +46,9 @@ body {
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+.editorial-headline {
+  font-family: var(--font-serif), Georgia, serif;
+  letter-spacing: -0.02em;
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import { Fragment, useState } from "react";
+import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
@@ -47,7 +48,7 @@ function renderAnswerWithCitations(
             onClick={() => onSelectCitation(idx)}
             className={`inline-flex items-center px-1.5 py-0.5 mx-0.5 text-[11px] font-mono rounded border transition-colors ${
               isSelected
-                ? "border-accent bg-accent text-white"
+                ? "border-accent-solid bg-accent-solid text-white"
                 : "border-accent/50 bg-accent/10 text-accent hover:bg-accent/20"
             }`}
           >
@@ -117,7 +118,7 @@ export function AskTab({ ticker }: { ticker: string }) {
           type="button"
           onClick={() => ingestMutation.mutate()}
           disabled={ingestMutation.isPending}
-          className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded border border-border bg-accent text-white hover:opacity-90 disabled:opacity-50"
+          className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded border border-border bg-accent-solid text-white hover:opacity-90 disabled:opacity-50"
         >
           <RefreshCw className={`h-3.5 w-3.5 ${ingestMutation.isPending ? "animate-spin" : ""}`} />
           <span>
@@ -268,17 +269,28 @@ export function AskTab({ ticker }: { ticker: string }) {
                         Acc {cit.accession_number} | Filed {cit.filing_date}
                       </div>
                       <p className="text-[11px] leading-relaxed text-text">{cit.excerpt}</p>
-                      {cit.sec_url.startsWith("http") && (
-                        <a
-                          href={cit.sec_url}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center gap-1 text-[11px] font-mono text-accent hover:underline"
-                        >
-                          <span>sec.gov Source</span>
-                          <ExternalLink className="h-3 w-3" />
-                        </a>
-                      )}
+                      <div className="flex flex-wrap items-center gap-3 pt-1">
+                        {!cit.accession_number.startsWith("UPLOAD-") &&
+                          !cit.accession_number.startsWith("8K-EX99-") && (
+                            <Link
+                              href={`/filings/${encodeURIComponent(ticker)}/${encodeURIComponent(cit.accession_number)}?highlight=${cit.chunk_id}`}
+                              className="inline-flex items-center gap-1 text-[11px] font-mono text-accent font-semibold hover:underline"
+                            >
+                              <span>Inspect in Reader</span>
+                            </Link>
+                          )}
+                        {cit.sec_url.startsWith("http") && (
+                          <a
+                            href={cit.sec_url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 text-[11px] font-mono text-text-muted hover:text-accent hover:underline"
+                          >
+                            <span>sec.gov Source</span>
+                            <ExternalLink className="h-3 w-3" />
+                          </a>
+                        )}
+                      </div>
                     </div>
                   );
                 })}
